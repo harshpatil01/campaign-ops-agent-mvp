@@ -1,0 +1,404 @@
+{
+  "name": "Campaign Ops MVP — Synthetic Brief Review",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "campaign-ops-intake",
+        "authentication": "headerAuth",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "a3a9d8d1-231b-4d15-b377-001000000001",
+      "name": "Brief Intake Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [
+        -1000,
+        0
+      ],
+      "webhookId": "a3a9d8d1-231b-4d15-b377-001000000001"
+    },
+    {
+      "parameters": {},
+      "id": "a3a9d8d1-231b-4d15-b377-001000000002",
+      "name": "Manual Test Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        -1000,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const brief_text = \"Campaign brief \\u2014 SYNTHETIC PORTFOLIO EXAMPLE\\n\\nAdvertiser: Fjord & Field (fictional)\\nCampaign name: Winter City Launch\\nFlight: 2027-01-05 to 2027-01-26\\nBudget: EUR 18,500\\nKPI: 2,400,000 booked impressions and click-through rate (CTR)\\nTargeting: Adults aged 25\\u201344 in Hamburg\\nPlacements:\\n- Display, 300x250, 1,500,000 booked impressions\\n- Video, 16:9, 900,000 booked impressions\\n\";\nreturn [{ json: { brief_text, source: 'synthetic-manual-test' } }];"
+      },
+      "id": "a3a9d8d1-231b-4d15-b377-001000000003",
+      "name": "Synthetic Brief Fixture",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -760,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/responses",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "content-type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ { model: 'gpt-6-luna', instructions: 'Extract campaign fields from the supplied synthetic brief. Return one JSON object only. Never infer or invent missing values; use null for missing scalar values and an empty array for missing lists. Schema: advertiser (string|null), campaign_name (string|null), start_date (YYYY-MM-DD|null), end_date (YYYY-MM-DD|null), budget_eur (number|null), targeting (string|null), kpis (string[]), placements (array of {format:string|null, size:string|null, booked_impressions:number|null}).', input: 'Extract this brief:\\n\\n' + String($json.body?.brief_text ?? $json.brief_text ?? ''), text: { format: { type: 'json_object' } } } }}",
+        "options": {
+          "timeout": 60000
+        }
+      },
+      "id": "a3a9d8d1-231b-4d15-b377-001000000004",
+      "name": "OpenAI — Extract Fields",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -500,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const response = $input.first().json;\nconst output = response?.output ?? response?.body?.output ?? [];\nconst text = output.flatMap((item) => item.content ?? []).find((part) => part.type === 'output_text')?.text ?? response?.output_text ?? response?.body?.output_text ?? '';\nlet brief;\nconst issues = [];\ntry {\n  const cleaned = String(text).trim().replace(/^```(?:json)?\\s*/i, '').replace(/\\s*```$/, '');\n  brief = JSON.parse(cleaned);\n} catch {\n  return [{ json: { is_valid: false, brief: {}, issues: ['OpenAI response was not valid JSON. Check the extraction output and rerun.'] } }];\n}\nconst required = ['advertiser', 'campaign_name', 'start_date', 'end_date', 'targeting'];\nfor (const key of required) if (typeof brief[key] !== 'string' || !brief[key].trim()) issues.push(`Missing required field: ${key}`);\nif (!Number.isFinite(Number(brief.budget_eur)) || Number(brief.budget_eur) <= 0) issues.push('Budget must be a positive number.');\nconst datePattern = /^\\d{4}-\\d{2}-\\d{2}$/;\nif (brief.start_date && !datePattern.test(brief.start_date)) issues.push('Start date must use YYYY-MM-DD.');\nif (brief.end_date && !datePattern.test(brief.end_date)) issues.push('End date must use YYYY-MM-DD.');\nif (brief.start_date && brief.end_date && datePattern.test(brief.start_date) && datePattern.test(brief.end_date) && brief.end_date <= brief.start_date) issues.push('End date must be after start date.');\nif (!Array.isArray(brief.kpis) || brief.kpis.length === 0) issues.push('Add at least one KPI.');\nconst allowed = new Set(['Display', 'Native', 'Video']);\nconst mockInventoryByFormat = { Display: 2000000, Native: 1200000, Video: 1000000 };\nif (!Array.isArray(brief.placements) || brief.placements.length === 0) issues.push('Add at least one placement.');\nconst requestedByFormat = {};\nfor (const placement of (Array.isArray(brief.placements) ? brief.placements : [])) if (allowed.has(placement.format) && Number.isFinite(Number(placement.booked_impressions))) requestedByFormat[placement.format] = (requestedByFormat[placement.format] || 0) + Number(placement.booked_impressions);\nfor (const [format, requested] of Object.entries(requestedByFormat)) if (requested > mockInventoryByFormat[format]) issues.push(`${format}: requested impressions exceed the synthetic inventory limit.`);\nfor (const [index, placement] of (Array.isArray(brief.placements) ? brief.placements : []).entries()) {\n  if (!allowed.has(placement.format)) issues.push(`Placement ${index + 1}: unsupported format (allowed: Display, Native, Video).`);\n  if (typeof placement.size !== 'string' || !placement.size.trim()) issues.push(`Placement ${index + 1}: size is required.`);\n  if (!Number.isFinite(Number(placement.booked_impressions)) || Number(placement.booked_impressions) <= 0) issues.push(`Placement ${index + 1}: booked impressions must be positive.`);\n}\nreturn [{ json: { is_valid: issues.length === 0, brief, issues } }];"
+      },
+      "id": "a3a9d8d1-231b-4d15-b377-001000000005",
+      "name": "Parse & Validate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        -220,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "validation-is-true",
+              "leftValue": "={{ $json.is_valid }}",
+              "rightValue": true,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "a3a9d8d1-231b-4d15-b377-001000000006",
+      "name": "Brief Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        40,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForAllItems",
+        "jsCode": "const { brief } = $input.first().json;\nconst short = String(brief.campaign_name || 'campaign').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 28) || 'campaign';\nconst suffix = Math.random().toString(36).slice(2, 7).toUpperCase();\nconst submission_id = `SYN-${Date.now()}-${suffix}`;\nreturn [{ json: { submission_id, advertiser: brief.advertiser, campaign_name: brief.campaign_name, start_date: brief.start_date, end_date: brief.end_date, budget_eur: Number(brief.budget_eur), placements_json: JSON.stringify(brief.placements), kpis: brief.kpis.join('; '), validation_status: 'PASS', approval_status: 'PENDING', approval_comment: '', submitted_at: new Date().toISOString(), decided_at: '', approved_by: '', _review_summary: `${brief.advertiser} — ${brief.campaign_name}\\n${brief.start_date} to ${brief.end_date}\\nBudget: EUR ${Number(brief.budget_eur).toFixed(2)}\\nPlacements: ${brief.placements.map(p => `${p.format} ${p.size} (${Number(p.booked_impressions).toLocaleString('en-US')} impressions)`).join('; ')}\\nKPIs: ${brief.kpis.join(', ')}` } }];"
+      },
+      "id": "a3a9d8d1-231b-4d15-b377-001000000007",
+      "name": "Prepare Booking Row",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        300,
+        -20
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "REPLACE_WITH_SPREADSHEET_ID",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Campaign Bookings",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "submission_id": "={{ $json.submission_id }}",
+            "advertiser": "={{ $json.advertiser }}",
+            "campaign_name": "={{ $json.campaign_name }}",
+            "start_date": "={{ $json.start_date }}",
+            "end_date": "={{ $json.end_date }}",
+            "budget_eur": "={{ $json.budget_eur }}",
+            "placements_json": "={{ $json.placements_json }}",
+            "kpis": "={{ $json.kpis }}",
+            "validation_status": "={{ $json.validation_status }}",
+            "approval_status": "={{ $json.approval_status }}",
+            "approval_comment": "={{ $json.approval_comment }}",
+            "submitted_at": "={{ $json.submitted_at }}",
+            "decided_at": "={{ $json.decided_at }}",
+            "approved_by": "={{ $json.approved_by }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "submission_id",
+              "displayName": "submission_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "advertiser",
+              "displayName": "advertiser",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "campaign_name",
+              "displayName": "campaign_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "start_date",
+              "displayName": "start_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "end_date",
+              "displayName": "end_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "budget_eur",
+              "displayName": "budget_eur",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "placements_json",
+              "displayName": "placements_json",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "kpis",
+              "displayName": "kpis",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "validation_status",
+              "displayName": "validation_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "approval_status",
+              "displayName": "approval_status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "approval_comment",
+              "displayName": "approval_comment",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "submitted_at",
+              "displayName": "submitted_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "decided_at",
+              "displayName": "decided_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            },
+            {
+              "id": "approved_by",
+              "displayName": "approved_by",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "a3a9d8d1-231b-4d15-b377-001000000008",
+      "name": "Create Pending Booking Row",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.7,
+      "position": [
+        560,
+        -20
+      ]
+    }
+  ],
+  "connections": {
+    "Brief Intake Webhook": {
+      "main": [
+        [
+          {
+            "node": "OpenAI — Extract Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Manual Test Trigger": {
+      "main": [
+        [
+          {
+            "node": "Synthetic Brief Fixture",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Synthetic Brief Fixture": {
+      "main": [
+        [
+          {
+            "node": "OpenAI — Extract Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse & Validate": {
+      "main": [
+        [
+          {
+            "node": "Brief Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Brief Valid?": {
+      "main": [
+        [
+          {
+            "node": "Prepare Booking Row",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Prepare Booking Row": {
+      "main": [
+        [
+          {
+            "node": "Create Pending Booking Row",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI — Extract Fields": {
+      "main": [
+        [
+          {
+            "node": "Parse & Validate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "a3a9d8d1-231b-4d15-b377-001000000099",
+  "meta": {
+    "templateCredsSetupCompleted": false
+  },
+  "pinData": {}
+}

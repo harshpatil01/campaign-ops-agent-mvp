@@ -1,0 +1,100 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Synthetic Campaign Brief Extraction",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "advertiser": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "campaign_name": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "start_date": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "ISO date YYYY-MM-DD"
+    },
+    "end_date": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "ISO date YYYY-MM-DD"
+    },
+    "budget_eur": {
+      "type": [
+        "number",
+        "null"
+      ]
+    },
+    "targeting": {
+      "type": [
+        "string",
+        "null"
+      ]
+    },
+    "kpis": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "placements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "format": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "Display",
+              "Native",
+              "Video",
+              null
+            ]
+          },
+          "size": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "booked_impressions": {
+            "type": [
+              "number",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "format",
+          "size",
+          "booked_impressions"
+        ]
+      }
+    }
+  },
+  "required": [
+    "advertiser",
+    "campaign_name",
+    "start_date",
+    "end_date",
+    "budget_eur",
+    "targeting",
+    "kpis",
+    "placements"
+  ]
+}

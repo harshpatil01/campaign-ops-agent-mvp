@@ -1,0 +1,11 @@
+# Credentials and local environment
+.env
+.env.*
+!.env.example
+.n8n/
+credentials.json
+
+# Generated files
+node_modules/
+.DS_Store
+coverage/
