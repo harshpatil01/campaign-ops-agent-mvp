@@ -37,9 +37,11 @@ Replace the host and header name/value with your own n8n setup. Do not publish t
 - There is no Gmail/Drive trigger and no connection to either existing Lovable dashboard in this draft.
 - The Google Sheet is a draft booking/review row. A reviewer edits its status; nothing is sent to an ad platform or made live.
 - n8n does not watch or process later sheet edits in this MVP. The status cell is the approval record; comments, time, and reviewer are entered manually.
-- The Lovable webhook is not wired yet. Do not put an authenticated webhook secret in browser-side code. If adding a Lovable-to-n8n trigger later, route it through a protected server-side function or use another reviewed authentication design.
+- The public Lovable demo sends valid briefs to the owner's n8n workflow through a protected server-side function. When adapting this pattern, keep webhook credentials in server-side secrets; never put them in browser code.
 - If OpenAI returns malformed or missing data, validation stops the run before the booking row is created. Check the execution data for the validation issues.
 
-## Credential and model notes
+## Credential and verification notes
 
-The HTTP Request node uses the OpenAI Responses API with `gpt-6-luna` and JSON output mode. The OpenAI and Google Sheets credentials are configured in the current n8n account, and the synthetic `Campaign Bookings` spreadsheet is prepared with an approval dropdown. Credentials and the personal spreadsheet ID never belong in the exported JSON. This workflow has not been executed or published. Webhook authentication remains before a live synthetic run.
+The live demo uses credentials stored in the owner's n8n and Lovable environments; none are included in this repository. A synthetic submission on 9 December 2026 completed successfully through the Google Sheets append node and created booking BK-1042 for manual review. This is a single verified run, not a production reliability claim.
+
+When importing the template, configure your own OpenAI and Google Sheets credentials, spreadsheet ID, and webhook authentication. Keep the workflow inactive until you have selected credentials and checked each node. Never add keys, webhook tokens, or spreadsheet IDs to the exported workflow or repository.
